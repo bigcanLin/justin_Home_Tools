@@ -1,0 +1,12 @@
+__pycache__/
+.venv/
+*.db*
+*.sqlite*
+*.json*
+*.log
+preview/
+conflicts/
+prior-versions/
+.incremental.lock
+
+reports/
