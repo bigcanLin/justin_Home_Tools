@@ -32,8 +32,10 @@ with tempfile.TemporaryDirectory() as d:
     change('second','new')
     run('--dry-run')
     assert note.read_bytes()==before
+    def notes_only():
+        return [f for f in v.rglob('*.md') if '_Reports' not in f.parts]
     run()
-    assert 'two' in note.read_text() and len(list(v.rglob('*.md')))==2
+    assert 'two' in note.read_text() and len(notes_only())==2
     run()
     change('first','three')
     run()
@@ -43,7 +45,7 @@ with tempfile.TemporaryDirectory() as d:
     run(code=1)
     assert note.read_text()=='personal' and 'four' in next((p/'conflicts').glob('*.md')).read_text()
     def latest():
-        return max((p/'reports').glob('*.md')).read_text()
+        return max((v/'Evernote/_Reports').glob('*.md')).read_text()
     assert '| Conflict | 1 |' in latest()
     note.write_bytes(next((p/'conflicts').glob('*.md')).read_bytes())
     run()
@@ -66,12 +68,13 @@ with tempfile.TemporaryDirectory() as d:
     c.commit()
     run()
     assert '| Missing | 1 |' in latest() and '| Restored | 1 |' in latest()
-    assert len(list(v.rglob('*.md')))==2
+    assert len(notes_only())==2
     run()
     assert '| Missing | 0 |' in latest()
     c.execute("insert into notes(guid) values ('pending')")
     c.commit()
     run('--dry-run',code=1)
     assert 'Incomplete backup' in latest()
-    assert list((p/'reports').glob('*-initial.md'))
+    assert list((v/'Evernote/_Reports').glob('*-initial.md'))
+    assert list((p/'reports').glob('*-pilot.md'))
     print('PASS')

@@ -6,16 +6,18 @@ Convert a trusted SQLite database created by [evernote-backup](https://github.co
 
 ## Existing Justin migration
 
-The initial import and baseline finished with 10,929 notes. **No exports are required for this setup.** The scripts use these defaults from any working directory.
+The initial import and baseline finished with 10,929 notes. **No exports are required for this setup.** The package lives in `~/jhs/evernote2Obsidian_package`, and the scripts use these defaults from any working directory.
 
-| Optional override | Default |
+| Item / override | Path / default |
 | --- | --- |
-| EN_DB | `/media/justinl/data/evernote/en_backup.db` (file) |
-| EN_VAULT | `~/sweetHomeNAS/Justin_PC/KMD-JUSTIN_NOTE/` (vault root) |
-| EN_STATE | Directory containing EN_DB, normally `/media/justinl/data/evernote/` |
+| Package directory | `~/jhs/evernote2Obsidian_package` |
+| `EN_DB` | `/media/justinl/data/evernote/en_backup.db` (file) |
+| `EN_VAULT` | `~/sweetHomeNAS/Justin_PC/KMD-JUSTIN_NOTE/` (vault root) |
+| `EN_STATE` | Directory containing `EN_DB`, normally `/media/justinl/data/evernote/` |
+| `EN_REPORTS` | `<EN_VAULT>/Evernote/_Reports` (falls back to `<EN_STATE>/reports` if vault is offline; `--pilot` always writes to `<EN_STATE>/reports`) |
 
 ```bash
-cd ~/jls/Tools/evernote2Obsidian_package
+cd ~/jhs/evernote2Obsidian_package
 python3 incremental.py --help
 python3 incremental.py --check
 python3 status.py
@@ -38,13 +40,13 @@ Leave `.incremental.lock` in place. The scripts recreate it as needed. It needs 
 
 ### Cleanup on 2026-12-25
 
-The workspace's own `./tmp/first-conversion-20261225/` holds the archived files below. Nothing was deleted. The live package works independently of these copies.
+The data directory archive `/media/justinl/data/evernote/tmp/first-conversion-20261225/` holds the archived files below (outside `~/jhs/evernote2Obsidian_package`). Nothing was deleted. The live package works independently of these copies.
 
 - Old code and environment — `converter/`, `migrate.py`, `incremental.py`, `test_incremental.py`, `env/`, `__pycache__/`
 - Pilot output — `preview/`, `pilot.jsonl`
 - Historical records — `migration.log`, `baseline.log`, `ai--resume.txt`, `code-session.log`
 
-The workspace handoff is `./tmp/evernote2Obsidian-handoff-20261225.md`. Keep the archive private because it includes sampled notes. The relocated package passed its isolated tests after cleanup. The original import paths matched all 10,929 indexed records. This check covered the local records only.
+The handoff note is at `/media/justinl/data/evernote/tmp/evernote2Obsidian-handoff-20261225.md` (working copy in `~/justinwork/evernote_agy/tmp/`). Keep the archive private because it includes sampled notes. The relocated package passed its isolated tests after cleanup. The original import paths matched all 10,929 indexed records. This check covered the local records only.
 
 ## Fresh import into a different vault
 
@@ -53,7 +55,7 @@ Use Linux with Python 3.12 and a mounted destination. Open the destination folde
 Only for a separate new import, replace these examples with your own paths in a separate shell. PKG is just a shell shortcut for the scripts. Settings exported here persist in that shell.
 
 ```bash
-PKG="$HOME/jls/Tools/evernote2Obsidian_package"
+PKG="$HOME/jhs/evernote2Obsidian_package"
 export EN_DB="$HOME/backups/en_backup.db"
 export EN_VAULT="/path/to/another-existing-vault"
 export EN_STATE="$HOME/.local/share/evernote-my-vault"
@@ -82,7 +84,7 @@ If conversion stops, review the error and repeat the same conversion command wit
 For the default setup, stop editing and check the paths. If a sync is already running, wait for it. If the database is already current, skip the sync command. The separate evernote-backup CLI requires its own database argument when run from the package directory.
 
 ```bash
-cd ~/jls/Tools/evernote2Obsidian_package
+cd ~/jhs/evernote2Obsidian_package
 python3 incremental.py --check
 evernote-backup sync -d "${EN_DB:-/media/justinl/data/evernote/en_backup.db}"
 python3 incremental.py --dry-run
@@ -96,7 +98,7 @@ The incremental shortcut depends on SQLite row replacement in the installed ever
 
 ## Dated Markdown reports
 
-Each preview, incremental conversion, initial import and pilot writes a private Markdown file in `EN_STATE/reports/`, normally `/media/justinl/data/evernote/reports/`. The timestamp includes the local date and time. The terminal prints the report path. Reports contain private note titles, GUIDs and relative paths. Keep them outside the vault and source control.
+Each preview, incremental conversion, and initial import writes a private Markdown file in `Evernote/_Reports/` inside the Obsidian vault (falling back to `EN_STATE/reports/` when the vault is offline or during `--pilot`). The timestamp includes the local date and time. The terminal prints the report path. Reports contain private note titles, GUIDs and relative paths. Keep them out of source control.
 
 1. Finish syncing the trusted local backup. Run `python3 incremental.py --dry-run` to review pending changes, even with the NAS disconnected. Repeated previews leave the saved comparison unchanged.
 2. Read the source table and note details. Categories can overlap. Updated means a new backup row version, which can be a metadata change. A missing record might have been expunged or become unavailable. Confirm its status in Evernote before taking any manual action.

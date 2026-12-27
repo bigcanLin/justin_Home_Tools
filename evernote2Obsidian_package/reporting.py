@@ -46,8 +46,15 @@ class Report:
     def __init__(self, mode):
         self.mode=mode
         self.start=datetime.now().astimezone()
-        folder=settings.state/'reports'
-        folder.mkdir(mode=0o700,exist_ok=True)
+        if mode=='pilot':
+            folder=settings.state/'reports'
+        elif os.environ.get('EN_REPORTS'):
+            folder=settings.reports
+        elif (settings.vault/'.obsidian').is_dir():
+            folder=settings.reports
+        else:
+            folder=settings.state/'reports'
+        folder.mkdir(parents=True,mode=0o700,exist_ok=True)
         self.path=folder/(self.start.strftime('%Y%m%d-%H%M%S-%f')+'-'+mode+'.md')
         self.path.touch(mode=0o600,exist_ok=False)
         self.notes={}

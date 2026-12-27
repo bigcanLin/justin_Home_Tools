@@ -9,7 +9,7 @@ def digest(data):
 
 def main():
     parser=settings.parser(__doc__)
-    parser.add_argument('--dry-run',action='store_true',help='Write a dated Markdown preview under EN_STATE/reports without changing notes or the index')
+    parser.add_argument('--dry-run',action='store_true',help='Write a dated Markdown preview under Evernote/_Reports (or EN_STATE/reports if offline) without changing notes or the index')
     parser.add_argument('--init',action='store_true',help='Record original vault checksums only')
     args=parser.parse_args()
     if args.check: settings.check_paths(existing=True)

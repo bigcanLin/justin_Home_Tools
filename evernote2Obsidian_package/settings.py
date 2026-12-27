@@ -10,6 +10,7 @@ DEFAULT_VAULT=Path.home()/'sweetHomeNAS/Justin_PC/KMD-JUSTIN_NOTE'
 database=directory('EN_DB',DEFAULT_DB)
 vault=directory('EN_VAULT',DEFAULT_VAULT)
 state=directory('EN_STATE',database.parent)
+reports=directory('EN_REPORTS',vault/'Evernote/_Reports')
 identity=dict(database=str(database),vault=str(vault))
 
 def parser(description):
@@ -17,10 +18,12 @@ def parser(description):
   export EN_DB="/path/to/en_backup.db"
   export EN_VAULT="/path/to/existing-vault"
   export EN_STATE="/path/to/separate-state"
+  export EN_REPORTS="/path/to/reports-folder"
 Defaults:
-  EN_DB     {DEFAULT_DB}
-  EN_VAULT  {DEFAULT_VAULT}
-  EN_STATE  directory containing EN_DB
+  EN_DB       {DEFAULT_DB}
+  EN_VAULT    {DEFAULT_VAULT}
+  EN_STATE    directory containing EN_DB
+  EN_REPORTS  <EN_VAULT>/Evernote/_Reports (falls back to <EN_STATE>/reports if vault offline)
 Use --check to see effective paths. The vault must contain .obsidian.
 Use a separate state directory for each pair."""
     cli=argparse.ArgumentParser(description=description,epilog=help_text,
