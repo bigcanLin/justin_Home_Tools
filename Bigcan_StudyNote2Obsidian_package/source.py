@@ -178,13 +178,18 @@ def _check_schema(repo, meta, entries):
     return schema_changes
 
 
+def _shard_sort_key(path):
+    m = re.match(r'^data-(\d+)\.js$', path.name)
+    return (0, int(m.group(1)), path.name) if m else (1, 0, path.name)
+
+
 def load_source(repo):
     """Load meta.js, all data-*.js shards, and run source integrity checks."""
     repo = Path(repo)
     meta_file = repo / 'meta.js'
     meta = _strip_js_wrapper(meta_file.read_text(encoding='utf-8'), META_PREFIX, META_SUFFIX, meta_file.name)
 
-    shards = sorted(repo.glob('data-*.js'))
+    shards = sorted(repo.glob('data-*.js'), key=_shard_sort_key)
     if not shards:
         raise FileNotFoundError(f'No data-*.js files found in {repo}')
 

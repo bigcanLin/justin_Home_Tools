@@ -9,7 +9,7 @@ Convert the `Bigcan_StudyNote` git backup (`meta.js` + `data-*.js`) into Obsidia
 | Package directory | `~/jhs/Bigcan_StudyNote2Obsidian_package` |
 | `BSN_SOURCE` | `~/sweetHomeNAS/Justin_Study/Bigcan_StudyNote` (git repo) |
 | `BSN_VAULT` | `~/sweetHomeNAS/Justin_PC/KMD-JUSTIN_NOTE` (Obsidian vault root) |
-| Output folder in vault | `Bigcan_StudyNote/Notes/<Category>/`, `Bigcan_StudyNote/Attachments/`, `Bigcan_StudyNote/_Reports/`, `Bigcan_StudyNote/Reading Queue.md` |
+| Output folder in vault | `Bigcan_StudyNote/Notes/<Category>/`, `Bigcan_StudyNote/Attachments/`, `Bigcan_StudyNote/_Reports/`, `Bigcan_StudyNote/_Index.md`, `Bigcan_StudyNote/Reading Queue.md` |
 | `BSN_STATE` | `/media/justinl/data/Bigcan_StudyNote` (private SQLite state, conflicts, prior versions) |
 | `BSN_REPORTS` | `<BSN_VAULT>/Bigcan_StudyNote/_Reports` (falls back to `<BSN_STATE>/reports` if vault is offline; `--pilot` always writes to `<BSN_STATE>/reports`) |
 
@@ -73,6 +73,8 @@ Every `--dry-run` and `sync.py` run writes a timestamped report to `Bigcan_Study
 
 - YAML frontmatter stores `title`, `study_note_id`, `category`, `category_id`, `import_status`, `tags` (Obsidian-safe, preserving raw tags in `study_note_tags` when sanitized), `source`, `author`, `saved`, `article_date`, `created`, `updated`, and `has_original`.
 - Cornell-note sections mirror `index.html` (`核心主張`, `關鍵詞 / 提問（線索）`, `重點整理`, `完整內容整理`, `關鍵概念`, `與今天對照`, `預測命中`, `預測未中`, `評分`, `一句摘要`, `小兔評論`, `我的想法`, `待追蹤問題`, `後續復盤`, `相關條目`, `原文（閱讀模式）`).
+- Any new/unknown upstream entry fields are automatically rendered under `## 其他欄位（自動收錄）` (lists, tables, or text) so no data is dropped, while still flagging `Schema change` in `_Reports/` for review.
+- `Bigcan_StudyNote/_Index.md` is auto-updated with all categories (including newly added ones), descriptions, and live counts.
 - `related` entries become native Obsidian wikilinks (`[[Bigcan_StudyNote/Notes/...|Title]]`).
 - Base64 images are extracted once to `Bigcan_StudyNote/Attachments/<id>-<img_id>.<ext>` and embedded via `![[...]]`.
 

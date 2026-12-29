@@ -20,7 +20,8 @@ def write_repo(repo, entries, meta_override=None):
     cats = {}
     for e in entries:
         cid = e['categoryId']
-        cats[cid] = {'id': cid, 'name': e['categoryName'], 'entryCount': cats.get(cid, {}).get('entryCount', 0) + 1}
+        cname = e.get('categoryName') or cats.get(cid, {}).get('name', 'Unfiled')
+        cats[cid] = {'id': cid, 'name': cname, 'entryCount': cats.get(cid, {}).get('entryCount', 0) + 1}
     meta = {
         'exportedDate': '2026-12-26',
         'total': len(entries),
@@ -168,7 +169,9 @@ def main():
         n3 = vault / 'Bigcan_StudyNote/Notes/科技/Second Note - 3.md'
         att1 = vault / 'Bigcan_StudyNote/Attachments/1-10.png'
         rq = vault / 'Bigcan_StudyNote/Reading Queue.md'
-        assert n1.is_file() and n2.is_file() and n3.is_file() and att1.is_file() and rq.is_file()
+        idx_md = vault / 'Bigcan_StudyNote/_Index.md'
+        assert n1.is_file() and n2.is_file() and n3.is_file() and att1.is_file() and rq.is_file() and idx_md.is_file()
+        assert 'AI / 奇點' in idx_md.read_text(encoding='utf-8')
         n1_text = n1.read_text(encoding='utf-8')
         assert '[[Bigcan_StudyNote/Notes/科技/Second Note|Second Note]]' in n1_text
         assert '![[Bigcan_StudyNote/Attachments/1-10.png]]' in n1_text
@@ -291,9 +294,24 @@ def main():
         assert 'New meta.js key(s): newMetaKey' in rep
         assert 'New repo file(s)/folder(s): extra_assets.js' in rep
 
+        # 7b. Apply with new category + unknown field -> auto-creates category folder, renders unknown field, updates _Index.md
+        e5_no_catname = dict(e5, id=6, title='Fallback Cat Note', extraNotes=[{'k': 'v', 'n': 1}])
+        del e5_no_catname['categoryName']  # test categoryId -> meta.js fallback
+        write_repo(work_push, [e1_v3, e2_v3, e3_v2, e4, e5, e5_no_catname])
+        (work_push / 'extra_assets.js').unlink()
+        git(work_push, 'add', '-A')
+        git(work_push, 'commit', '-m', 'test auto-render unknown field and category fallback')
+        git(work_push, 'push', 'origin', 'HEAD')
+        run_script('sync.py', env, '--pull', code=1)  # exit 1 due to earlier conflict on n2
+        n5 = vault / 'Bigcan_StudyNote/Notes/音樂/Music Note.md'
+        n6 = vault / 'Bigcan_StudyNote/Notes/音樂/Fallback Cat Note.md'
+        assert n5.is_file() and n6.is_file()
+        assert '## 其他欄位（自動收錄）' in n6.read_text(encoding='utf-8') and '### extraNotes' in n6.read_text(encoding='utf-8')
+        assert '音樂' in idx_md.read_text(encoding='utf-8')
+
         # 8. status.py smoke test
         out = run_script('status.py', env)
-        assert 'Tracked notes:' in out and 'Conflict files in state/conflicts/: 1' in out
+        assert 'Tracked notes:' in out and 'Conflict files in state/conflicts/: 2' in out
 
     print('PASS')
 

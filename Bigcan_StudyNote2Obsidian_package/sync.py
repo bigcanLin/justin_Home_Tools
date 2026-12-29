@@ -161,7 +161,7 @@ def write_attachments(root, attachments, md_bytes):
     return written_map, md_bytes
 
 
-def plan_changes(entries, saved, report):
+def plan_changes(entries, saved, report, cat_map=None):
     """Compare source entries with saved state; allocate stable paths for new entries."""
     paths = {eid: rec['path'] for eid, rec in saved.items()}
     used = {p.casefold() for p in paths.values()}
@@ -174,7 +174,7 @@ def plan_changes(entries, saved, report):
     for eid in sorted(entries):
         if eid in paths:
             continue
-        candidate = cv.expected_path(entries[eid])
+        candidate = cv.expected_path(entries[eid], cat_map)
         if candidate.casefold() in used:
             candidate = f'{candidate} - {eid}'
         if candidate.casefold() in used:
@@ -200,7 +200,8 @@ def plan_changes(entries, saved, report):
 
         entry = entries[eid]
         sh = src.entry_hash(entry)
-        exp_folder = cv.expected_folder(entry.get('categoryName'))
+        cat_name = cv.resolve_category_name(entry, cat_map)
+        exp_folder = cv.expected_folder(cat_name)
         title = entry.get('title') or 'Untitled'
         updated_at = entry.get('updatedAt') or ''
 
@@ -240,7 +241,8 @@ def plan_changes(entries, saved, report):
 
 
 def check_alignment(
-    entries, saved, paths, source_issues, schema_changes, cat_changes, root, vault_reachable, report, check_conflicts=False
+    entries, saved, paths, source_issues, schema_changes, cat_changes, root, vault_reachable, report,
+    check_conflicts=False, cat_map=None
 ):
     """Populate report.not_aligned with source, schema, category, state, and vault drift."""
     for issue in source_issues:
@@ -268,7 +270,7 @@ def check_alignment(
         if eid not in saved:
             continue
         vault_path = paths[eid]
-        exp_path = cv.expected_path(entries[eid])
+        exp_path = cv.expected_path(entries[eid], cat_map)
         # Match either exact path or disambiguated " - <id>" variant of the same expected path
         if vault_path != exp_path and vault_path != f'{exp_path} - {eid}':
             report.add_misalignment(
@@ -296,7 +298,7 @@ def check_alignment(
                 'Missing in vault',
                 eid,
                 rel_md,
-                cv.expected_path(entries[eid]) + '.md',
+                cv.expected_path(entries[eid], cat_map) + '.md',
                 'Tracked active entry is missing from Obsidian vault',
             )
             continue
@@ -332,6 +334,7 @@ def check_alignment(
     # Check untracked / orphan Markdown files under vault/Bigcan_StudyNote/
     sub_root = root / settings.VAULT_SUBDIR
     tracked_md.add(f'{settings.VAULT_SUBDIR}/Reading Queue.md'.casefold())
+    tracked_md.add(f'{settings.VAULT_SUBDIR}/_Index.md'.casefold())
     reports_prefix = (settings.REPORTS_SUBDIR + '/').casefold()
     if sub_root.is_dir():
         for md_file in sorted(sub_root.rglob('*.md')):
@@ -360,6 +363,7 @@ def run(args, report):
     report.vault_reachable = vault_reachable
 
     meta, entries, source_issues, schema_changes, ginfo, shard_count = src.load_source(settings.source)
+    cat_map = {c['id']: c.get('name') or '' for c in (meta.get('categories') or []) if c.get('id') is not None}
     report.git_info = ginfo
     report.info.append(
         f"Loaded {len(entries)} entries from {shard_count} shard(s); exportedDate={meta.get('exportedDate', '—')}."
@@ -371,7 +375,7 @@ def run(args, report):
         paths = {}
         used = set()
         for eid in sorted(entries):
-            c = cv.expected_path(entries[eid])
+            c = cv.expected_path(entries[eid], cat_map)
             if c.casefold() in used:
                 c = f'{c} - {eid}'
             paths[eid] = c
@@ -395,8 +399,9 @@ def run(args, report):
         report.active = len(entries)
         for eid in sample_ids:
             entry = entries[eid]
-            item = report.add(eid, ['Added'], entry.get('title') or 'Untitled', paths[eid], cv.expected_folder(entry.get('categoryName')))
-            md_bytes, attachments, warnings = cv.render_entry(entry, paths)
+            cat_name = cv.resolve_category_name(entry, cat_map)
+            item = report.add(eid, ['Added'], entry.get('title') or 'Untitled', paths[eid], cv.expected_folder(cat_name))
+            md_bytes, attachments, warnings = cv.render_entry(entry, paths, cat_map)
             written_att, md_bytes = write_attachments(root, attachments, md_bytes)
             target = root / (paths[eid] + '.md')
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -405,7 +410,9 @@ def run(args, report):
         rq_target = root / settings.VAULT_SUBDIR / 'Reading Queue.md'
         rq_target.parent.mkdir(parents=True, exist_ok=True)
         rq_target.write_bytes(cv.render_reading_queue(meta))
-        report.info.append(f'Pilot wrote {len(sample_ids)} sample notes + Reading Queue.md into {root}')
+        idx_target = root / settings.VAULT_SUBDIR / '_Index.md'
+        idx_target.write_bytes(cv.render_category_index(meta, entries))
+        report.info.append(f'Pilot wrote {len(sample_ids)} sample notes + Reading Queue.md + _Index.md into {root}')
         return 0
 
     con = open_state(readonly=args.dry_run)
@@ -413,20 +420,20 @@ def run(args, report):
         saved, specials, kv = load_saved(con)
         prev_cats = json.loads(kv['categories']) if 'categories' in kv else None
         cat_changes, curr_cats = src.diff_categories(prev_cats, meta.get('categories'))
-        paths, queue, deleted_ids = plan_changes(entries, saved, report)
+        paths, queue, deleted_ids = plan_changes(entries, saved, report, cat_map)
 
         if args.dry_run:
             # Verify rendering of all queued entries in memory so errors surface during preview
             for eid in queue:
                 item = report.notes[eid]
                 try:
-                    _, attachments, warnings = cv.render_entry(entries[eid], paths)
+                    _, attachments, warnings = cv.render_entry(entries[eid], paths, cat_map)
                     item.update(files=len(attachments), warnings=warnings, result='Preview')
                 except Exception as exc:
                     item.update(result='Failed', extra=str(exc))
             check_alignment(
                 entries, saved, paths, source_issues, schema_changes, cat_changes,
-                root, vault_reachable, report, check_conflicts=True,
+                root, vault_reachable, report, check_conflicts=True, cat_map=cat_map,
             )
             return 1 if any(r['result'] == 'Failed' for r in report.notes.values()) else 0
 
@@ -441,7 +448,7 @@ def run(args, report):
             item = report.notes[eid]
             item['result'] = 'Failed'
             try:
-                md_bytes, attachments, warnings = cv.render_entry(entry, paths)
+                md_bytes, attachments, warnings = cv.render_entry(entry, paths, cat_map)
                 written_att, md_bytes = write_attachments(root, attachments, md_bytes)
                 target = root / (paths[eid] + '.md')
                 existed = eid in saved
@@ -455,7 +462,8 @@ def run(args, report):
                     print('Conflict, local Obsidian note preserved:', eid, paths[eid])
                     continue
                 sh = src.entry_hash(entry)
-                folder = cv.expected_folder(entry.get('categoryName'))
+                cat_name = cv.resolve_category_name(entry, cat_map)
+                folder = cv.expected_folder(cat_name)
                 with con:
                     con.execute(
                         'insert or replace into notes values (?,?,?,?,?,?,?,?,?,?,?)',
@@ -469,7 +477,7 @@ def run(args, report):
                             'active',
                             entry.get('title') or 'Untitled',
                             entry.get('categoryId'),
-                            entry.get('categoryName') or '',
+                            cat_name,
                             folder,
                         ),
                     )
@@ -483,7 +491,7 @@ def run(args, report):
                     'status': 'active',
                     'title': entry.get('title') or 'Untitled',
                     'category_id': entry.get('categoryId'),
-                    'category_name': entry.get('categoryName') or '',
+                    'category_name': cat_name,
                     'folder': folder,
                 }
                 if idx % 200 == 0:
@@ -524,6 +532,24 @@ def run(args, report):
                     )
                 report.info.append(f'Reading Queue.md: {rq_outcome}')
 
+        # 3b. Sync _Index.md category overview from meta.js + entries
+        idx_path = f'{settings.VAULT_SUBDIR}/_Index'
+        idx_bytes = cv.render_category_index(meta, entries)
+        idx_source_hash = digest(idx_bytes)
+        idx_prev = specials.get('category_index')
+        if not idx_prev or idx_prev['source_hash'] != idx_source_hash or not (root / (idx_path + '.md')).exists():
+            idx_target = root / (idx_path + '.md')
+            idx_target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = idx_target.with_name(uuid.uuid4().hex + '.partial')
+            tmp.write_bytes(idx_bytes)
+            tmp.replace(idx_target)
+            with con:
+                con.execute(
+                    'insert or replace into special_files values (?,?,?,?)',
+                    ('category_index', idx_source_hash, idx_path, digest(idx_bytes)),
+                )
+            report.info.append('_Index.md: Updated')
+
         # 4. Record category snapshot and run metadata
         with con:
             con.execute(
@@ -544,7 +570,7 @@ def run(args, report):
         # 5. Full post-apply alignment check
         check_alignment(
             entries, saved, paths, source_issues, schema_changes, cat_changes,
-            root, vault_reachable, report, check_conflicts=True,
+            root, vault_reachable, report, check_conflicts=True, cat_map=cat_map,
         )
         print(f'Processed {len(queue)} · Deleted(preserved) {len(deleted_ids)} · Conflicts {conflicts} · Failed {failed}')
         return 1 if (conflicts or failed) else 0

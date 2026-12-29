@@ -5,6 +5,7 @@ import mimetypes
 import re
 from pathlib import Path
 from settings import VAULT_SUBDIR
+import source as src
 
 ORIGINAL_SOURCE_LABELS = {
     'instapaper_reader': 'Instapaper 閱讀模式',
@@ -31,14 +32,23 @@ def clean_tag(tag):
     return s
 
 
+def resolve_category_name(entry, cat_map=None):
+    name = (entry.get('categoryName') or '').strip()
+    if name:
+        return name
+    if cat_map and entry.get('categoryId') in cat_map:
+        return (cat_map[entry['categoryId']] or '').strip()
+    return ''
+
+
 def expected_folder(category_name):
     cat = clean(category_name) if category_name else 'Unfiled'
     return f'{VAULT_SUBDIR}/Notes/{cat}'
 
 
-def expected_path(entry):
+def expected_path(entry, cat_map=None):
     """Canonical vault-relative path (without .md) derived from current source category + title."""
-    return f"{expected_folder(entry.get('categoryName'))}/{clean(entry.get('title'))}"
+    return f"{expected_folder(resolve_category_name(entry, cat_map))}/{clean(entry.get('title'))}"
 
 
 def _escape_table(value):
@@ -100,9 +110,35 @@ def _extract_images(entry):
     return extracted, warnings
 
 
-def render_entry(entry, paths):
+def _render_generic_value(value):
+    """Generically render an unknown upstream field so new schema fields are never silently dropped."""
+    if value is None or value == '' or value == [] or value == {}:
+        return ''
+    if isinstance(value, (str, int, float, bool)):
+        return _demote_headings(str(value), min_level=4)
+    if isinstance(value, list):
+        if all(isinstance(x, dict) for x in value):
+            cols = []
+            for item in value:
+                for k in item:
+                    if k not in cols:
+                        cols.append(k)
+            if not cols:
+                return ''
+            rows = ['| ' + ' | '.join(map(_escape_table, cols)) + ' |', '| ' + ' | '.join(['---'] * len(cols)) + ' |']
+            for item in value:
+                rows.append('| ' + ' | '.join(_escape_table(item.get(c, '')) for c in cols) + ' |')
+            return '\n'.join(rows)
+        return '\n'.join(f'- {str(x).strip()}' for x in value if str(x).strip())
+    if isinstance(value, dict):
+        return '\n'.join(f'- **{k}**: {json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v}' for k, v in value.items() if v not in (None, '', [], {}))
+    return str(value)
+
+
+def render_entry(entry, paths, cat_map=None):
     """Render one Bigcan_StudyNote entry into (markdown_bytes, attachments_dict, warnings)."""
     eid = entry['id']
+    cat_name = resolve_category_name(entry, cat_map)
     raw_tags = [t for t in (entry.get('tags') or []) if str(t).strip()]
     obsidian_tags = []
     seen_tags = set()
@@ -116,7 +152,7 @@ def render_entry(entry, paths):
         'title': entry.get('title') or 'Untitled',
         'study_note_id': eid,
         'entry_no': entry.get('entryNo'),
-        'category': entry.get('categoryName'),
+        'category': cat_name or None,
         'category_id': entry.get('categoryId'),
         'import_status': entry.get('importStatus'),
         'import_source': entry.get('importSource'),
@@ -141,8 +177,8 @@ def render_entry(entry, paths):
 
     # Compact metadata & link bar
     meta_bits = []
-    if entry.get('categoryName'):
-        meta_bits.append(entry['categoryName'])
+    if cat_name:
+        meta_bits.append(cat_name)
     if entry.get('importStatus'):
         meta_bits.append('已整理' if entry['importStatus'] == 'organized' else '待整理')
     if entry.get('author'):
@@ -263,6 +299,17 @@ def render_entry(entry, paths):
             rel_lines.append(f'- {link}' + (f' — {reason}' if reason else ''))
         add_section('相關條目', '\n'.join(rel_lines))
 
+    # Auto-render any unknown upstream fields so new schema additions are never silently lost
+    extra_keys = sorted(k for k in entry if k not in src.KNOWN_ENTRY_KEYS and entry[k] not in (None, '', [], {}))
+    if extra_keys:
+        extra_parts = []
+        for k in extra_keys:
+            rendered = _render_generic_value(entry[k])
+            if rendered:
+                extra_parts.append(f'### {k}\n\n{rendered}')
+        if extra_parts:
+            add_section('其他欄位（自動收錄）', '\n\n'.join(extra_parts))
+
     if entry.get('originalText'):
         src_label = ORIGINAL_SOURCE_LABELS.get(
             entry.get('originalTextSource'),
@@ -315,4 +362,49 @@ def render_reading_queue(meta):
             lines.append(f'- [{box}] {title_md}{author}{cat_str}')
             if item.get('reason'):
                 lines.append(f"  - 理由：{item['reason']}")
+    return ('\n'.join(lines).rstrip() + '\n').encode('utf-8')
+
+
+def render_category_index(meta, entries):
+    """Render Bigcan_StudyNote/_Index.md overview covering all categories dynamically."""
+    from collections import Counter
+
+    counts = Counter(e.get('categoryId') for e in entries.values())
+    cats = sorted(meta.get('categories') or [], key=lambda c: (c.get('sortOrder', 10**9), c.get('id', 10**9)))
+    known_ids = {c.get('id') for c in cats}
+    # Include any category appearing on entries even if missing from meta.js categories
+    for e in entries.values():
+        cid = e.get('categoryId')
+        if cid not in known_ids:
+            known_ids.add(cid)
+            cats.append({'id': cid, 'name': e.get('categoryName') or 'Unfiled', 'description': ''})
+
+    frontmatter = {
+        'title': 'Bigcan StudyNote — Index',
+        'study_note_special': 'category_index',
+        'exported_date': meta.get('exportedDate'),
+        'total_entries': len(entries),
+        'categories_count': len(cats),
+    }
+    lines = [
+        _format_frontmatter(frontmatter),
+        '',
+        '# 隨想手札（Bigcan_StudyNote）總覽',
+        '',
+        f"> 匯出日期：{meta.get('exportedDate', '—')} · 總條目：**{len(entries)}** · 已整理：{meta.get('organized', '—')} · "
+        f"有原文：{meta.get('withOriginal', '—')} · 有圖片：{meta.get('withImages', '—')} · 分類：**{len(cats)}**",
+        '',
+        f'- [[{VAULT_SUBDIR}/Reading Queue|待讀清單（Reading Queue）]]',
+        '',
+        '## 分類目錄',
+        '',
+        '| ID | 分類 | 條目數 | 資料夾 | 說明 |',
+        '|---:|---|---:|---|---|',
+    ]
+    for c in cats:
+        cid = c.get('id')
+        cname = (c.get('name') or 'Unfiled').strip()
+        folder = expected_folder(cname)
+        desc = _escape_table(c.get('description') or '—')
+        lines.append(f'| {cid if cid is not None else "—"} | `{_escape_table(cname)}` | {counts.get(cid, 0)} | `{folder}/` | {desc} |')
     return ('\n'.join(lines).rstrip() + '\n').encode('utf-8')
